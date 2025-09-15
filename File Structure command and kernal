@@ -1,0 +1,70 @@
+1-define manul file for the cron command inside app console commands
+
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Modules\Ads\app\Models\Ad;
+use App\Modules\Ads\app\Notifications\SupplierNotification;
+use App\Modules\Ads\app\Services\SendNotification;
+use Carbon\Carbon;
+
+class CheckExpiringAds extends Command
+{
+    /**
+     * The name and signature of the console command.
+     *
+     * @var string
+     */
+    protected $signature = 'ads:check-expiring';   // name of the command that will be runinig
+
+    /**
+     * The console command description.
+     *
+     * @var string
+     */
+    protected $description = 'Check for ads that will expire in 1 hour and send notifications';
+
+    /**
+     * Execute the console command.
+     *
+     * @return int
+     */
+    public function handle()
+    {
+        $this->info('Checking for ads expiring in 1 hour...');
+        $now = Carbon::now();
+        $oneHourFromNow = $now->copy()->addHour();
+        $expiringAds = Ad::where('status', 'published')
+            ->where('end_date', '>=', $now)
+            ->where('end_date', '<=', $oneHourFromNow)
+            ->get();
+
+        $count = 0;
+        foreach ($expiringAds as $ad) {
+            try {
+                $ad->supplier->notify(new SupplierNotification($ad));       
+                $service = new SendNotification();
+                $service->sendSupplierNotification($ad->supplier,$ad);         
+                $count++;
+                $this->info("Notification sent for ad ID: {$ad->id}");
+            } catch (\Exception $e) {
+                $this->error("Failed to send notification for ad ID: {$ad->id} - " . $e->getMessage());
+            }
+        }
+
+        $this->info("Sent {$count} notifications for expiring ads.");
+        return 0;
+    }
+}
+
+
+
+2-define the command in the kernal file : 
+add this in the command array :
+                                \App\Console\Commands\CheckExpiringAds::class,
+
+add this also in the schedule function  :
+                                $schedule->command('ads:check-expiring')->everyThirtyMinutes();
+
